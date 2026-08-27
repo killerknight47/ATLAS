@@ -43,6 +43,13 @@ Hierarchical MoE orchestration engine ("ATLAS"): React 19 + Vite frontend, Expre
 - Adding an OpenAI-compatible provider = new config block in `pool.initializeDefaultProviders` + a request API-keys field + validation/redaction lists + a Settings-modal field entry.
 - BYOK UX: Settings modal deep-links to the keys tab; ChatMessage shows a "Manage API Keys" action when an error matches credential/quota patterns.
 
+## Memory agents (2026-08-27)
+- A first-class agent class, MEMORY_AGENT_ROLES in `src/agents/memory.ts`: Echo, Scribe, Chronicler — all implemented, distinct from the MoE expert roster. Shared hard-limits contract: context token limit 2048–4096 (`MEMORY_CONTEXT_TOKEN_LIMIT`), 512 summary-token budget (`MEMORY_SUMMARY_TOKEN_BUDGET`), 1-hour session timeout (`MEMORY_SESSION_TIMEOUT_MS`), 3-turn refresh cadence (`MEMORY_REFRESH_EVERY_N_TURNS`). Recall/observe are deterministic + keyless; only optional distillation would hit a provider (Mistral-class, cheap).
+- **Echo** (`src/agents/echo.ts` + `echoStore.ts`): recall before the pipeline + fire-and-forget observe after. Wired into `server.ts` `/api/moe/execute` + `/api/moe/execute/stream` (recall → `effContext`, observe on Tier-1 fast path & before composing), session-scoped by `sessionId` (threaded from `App.tsx` `execPayload`). Routes `src/api/echoRoutes.ts`: `/api/moe/echo/{recall,observe,curate,archive}` — auth-gated + `apiLimiter` like every `/api/*`.
+- **DML**: `moe_generate` tool recalls DML-scoped memory into context and observes the result; new `echo_memory` tool (`src/dml/tools/echoMemoryTool.ts`) lets planners `recall`/`observe`. Engine exposes `DmlMemoryAccess` as `ToolContext.memory` via `buildMemoryAccess` (`src/dml/engine.ts`), shares the server-wide Echo bank through the `echo` ctor dep (wired in `server.ts`), and scheduled jobs set `goal.memoryScope = automation-<jobId>` (`scheduler.ts`) so memory persists across runs of the same automation.
+- **Scribe** (`src/agents/scribe.ts`): deterministic transcript curator → durable narrative record (decisions + rationale). **Chronicler** (`src/agents/chronicler.ts`): cross-session archive + timeline, 6h importance-decay half-life (`FACT_DECAY_HALF_LIFE_MS`), `gateRecall`/`mergeScopes`/`decayedImportance`.
+- Tests: `test/echo.test.ts` + `test/memoryAgents.test.ts` (18 tests) via `npm run test:memory`, included in `npm test`.
+
 ## Doc layout
 - SYSTEM_ARCHITECTURE.md is the single consolidated doc.
 - Offline test suites: `npm test` = security + streaming + failover + dml + jsonflatten + planner. All run keyless via tsx --test.

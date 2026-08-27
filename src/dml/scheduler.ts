@@ -87,6 +87,9 @@ export class DmlScheduler {
         uid: job.uid,
         config: { ...DEFAULT_DML_CONFIG },
         createdAt: this.now(),
+        // Echo (memory agent): stable scope so this automation's memory
+        // persists across every run of the same job.
+        memoryScope: `automation-${job.id}`,
       };
       const session = await this.engine.submitGoal(goal);
       run.sessionId = session.id;

@@ -2,6 +2,11 @@ import { DmlTool } from '../types';
 import { runMoePipeline } from '../../moe/runPipeline';
 import { ZenithPlanner } from '../../moe/zenithPlanner';
 import { MoETelemetry } from '../../moe/telemetry';
+import {
+  recallChatMemory,
+  observeChatMemory,
+  mergeMemoryIntoContext,
+} from '../../api/echoRoutes';
 
 export const moeGenerateTool: DmlTool = {
   name: 'moe_generate',
@@ -21,13 +26,31 @@ export const moeGenerateTool: DmlTool = {
     required: ['prompt'],
   },
   async execute(args, ctx) {
+    // Echo (memory agent): recall remembered context for this DML session
+    // scope, clamped to the context token budget.
+    const scope = `dml:${ctx.session.id}`;
+    const memoryBlock = recallChatMemory(ctx.session.uid, scope);
+    const effContext = mergeMemoryIntoContext(typeof args.context === 'string' ? args.context : '', memoryBlock);
+
     const result = await runMoePipeline({
       query: String(args.prompt),
-      context: typeof args.context === 'string' ? args.context : '',
+      context: effContext,
       explicitSwarm: args.explicitSwarm === true,
       config: ctx.moeConfig,
       uid: ctx.session.uid,
     });
+
+    // Echo (memory agent): persist the exchange for the session scope,
+    // fire-and-forget so it never blocks the tool result.
+    const observe = observeChatMemory({
+      uid: ctx.session.uid,
+      sessionId: scope,
+      prompt: String(args.prompt),
+      response: result.response,
+      config: ctx.moeConfig,
+    });
+    if (observe) void observe.catch((err) => console.error('[ECHO] DML observe failed:', err?.message || err));
+
     return {
       response: result.response,
       routingTier: result.routing?.routingTier,

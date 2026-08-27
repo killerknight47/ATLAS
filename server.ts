@@ -41,6 +41,14 @@ import { authenticate } from "./src/api/middleware/auth";
 import { requestContext, rejectForeignUid } from "./src/api/middleware/requestContext";
 import { aiExecutionLimiter, apiLimiter, ipSafetyLimiter, planningLimiter, swarmLimiter } from "./src/api/middleware/rateLimit";
 import { registerEngineAiRoutes } from "./src/api/engineAi";
+import {
+  recallChatMemory,
+  observeChatMemory,
+  mergeMemoryIntoContext,
+  registerEchoRoutes,
+  echoStore,
+  echoAgent,
+} from "./src/api/echoRoutes";
 import { apiError, errorHandler } from "./src/api/middleware/errors";
 import { strictCors } from "./src/api/middleware/cors";
 import {
@@ -156,7 +164,7 @@ function resolveRequestApiKeys(apiKeys: any): ModelProviderConfig["apiKeys"] {
 app.post("/api/moe/execute", requireAuth, aiExecutionLimiter, requireBody, validateExecutionPayload, async (req, res) => {
   try {
     const ctx = req.atlasContext!;
-    const { query, context = "", explicitSwarm = false, apiKeys, attachments = [], scratchpad: customScratchpad } = req.body;
+    const { query, context = "", explicitSwarm = false, apiKeys, attachments = [], scratchpad: customScratchpad, sessionId } = req.body;
 
     const identityError = rejectForeignUid(req.body, ctx.uid);
     if (identityError) {
@@ -168,15 +176,33 @@ app.post("/api/moe/execute", requireAuth, aiExecutionLimiter, requireBody, valid
       apiKeys: resolveRequestApiKeys(apiKeys),
     };
 
+    // Echo (memory agent): inject remembered context for the chat session
+    // out-of-band from the pipeline, subject to the context token budget.
+    const memoryBlock = recallChatMemory(ctx.uid, typeof sessionId === "string" ? sessionId : undefined);
+    const effContext = mergeMemoryIntoContext(context, memoryBlock);
+
     const result = await runMoePipeline({
       query,
-      context,
+      context: effContext,
       explicitSwarm,
       attachments,
       customScratchpad,
       config,
       uid: ctx.uid,
     });
+
+    // Echo (memory agent): persist the exchange for the session. Recovery of
+    // the response happens fire-and-forget — never block the reply on it.
+    if (typeof sessionId === "string") {
+      const observe = observeChatMemory({
+        uid: ctx.uid,
+        sessionId,
+        prompt: query,
+        response: result.response,
+        config,
+      });
+      if (observe) void observe.catch((err) => console.error("[ECHO] observe failed:", err?.message || err));
+    }
 
     res.json(result);
   } catch (error: any) {
@@ -201,7 +227,7 @@ app.post("/api/moe/execute", requireAuth, aiExecutionLimiter, requireBody, valid
  * Expert outputs and correction loops are still never half-streamed.
  */
 app.post("/api/moe/execute/stream", requireAuth, aiExecutionLimiter, requireBody, validateExecutionPayload, async (req, res) => {
-  const { query, context = "", explicitSwarm = false, attachments = [], apiKeys, scratchpad: customScratchpad } = req.body;
+  const { query, context = "", explicitSwarm = false, attachments = [], apiKeys, scratchpad: customScratchpad, sessionId } = req.body;
   const startTime = Date.now();
   const ctx = req.atlasContext!;
 
@@ -209,6 +235,11 @@ app.post("/api/moe/execute/stream", requireAuth, aiExecutionLimiter, requireBody
     ...getEffectiveModelConfig(ctx.uid),
     apiKeys: resolveRequestApiKeys(apiKeys),
   };
+
+  // Echo (memory agent): inject remembered context for the chat session
+  // out-of-band from the pipeline, covered by the context token budget.
+  const memoryBlock = recallChatMemory(ctx.uid, typeof sessionId === "string" ? sessionId : undefined);
+  const effContext = mergeMemoryIntoContext(context, memoryBlock);
 
   try {
     // Headers are staged but NOT flushed: tryExecuteStream returns null for
@@ -227,7 +258,7 @@ app.post("/api/moe/execute/stream", requireAuth, aiExecutionLimiter, requireBody
     let wroteAny = false;
     const direct = await tryExecuteStream({
       query,
-      context,
+      context: effContext,
       explicitSwarm,
       attachments,
       config,
@@ -281,7 +312,7 @@ app.post("/api/moe/execute/stream", requireAuth, aiExecutionLimiter, requireBody
       try {
         const result = await runMoePipeline({
           query,
-          context,
+          context: effContext,
           explicitSwarm,
           attachments,
           customScratchpad,
@@ -289,6 +320,19 @@ app.post("/api/moe/execute/stream", requireAuth, aiExecutionLimiter, requireBody
           uid: ctx.uid,
         });
         clearInterval(heartbeat);
+
+        // Echo (memory agent): persist the exchange for the session
+        // fire-and-forget — never block the reply on it.
+        if (typeof sessionId === "string") {
+          const observe = observeChatMemory({
+            uid: ctx.uid,
+            sessionId,
+            prompt: query,
+            response: result.response,
+            config,
+          });
+          if (observe) void observe.catch((err) => console.error("[ECHO] observe failed:", err?.message || err));
+        }
 
         // Paced word-level reveal: total ≈ 1.2–4s depending on answer length.
         const words = (result.response || "").match(/\S+\s*/g) || [];
@@ -318,6 +362,18 @@ app.post("/api/moe/execute/stream", requireAuth, aiExecutionLimiter, requireBody
         res.write(`data: ${JSON.stringify({ error: message })}\n\n`);
         return res.end();
       }
+    }
+
+    // Echo (memory agent): persist the Tier-1 exchange fire-and-forget.
+    if (typeof sessionId === "string") {
+      const observe = observeChatMemory({
+        uid: ctx.uid,
+        sessionId,
+        prompt: query,
+        response: direct.response,
+        config,
+      });
+      if (observe) void observe.catch((err) => console.error("[ECHO] observe failed:", err?.message || err));
     }
 
     res.write(`data: ${JSON.stringify({
@@ -746,6 +802,9 @@ const dmlEngine = new DmlEngineImpl({
     ...getEffectiveModelConfig(uid),
     apiKeys: resolveRequestApiKeys(goal.config.requestApiKeys),
   }),
+  // Share the server-wide Echo memory bank so chat and DML automations read
+  // and write the same memory (scoped per session/automation).
+  echo: { store: echoStore, agent: echoAgent },
 });
 
 const dmlJobStore = new DmlJobStore();
@@ -986,6 +1045,7 @@ app.delete("/api/dml/jobs/:id", requireAuth, apiLimiter, (req, res) => {
 // embedded assistant was removed; all engine AI routes through the
 // constellation MoE pipeline.
 registerEngineAiRoutes(app, { requireAuth, aiExecutionLimiter, requireBody, getEffectiveModelConfig });
+registerEchoRoutes(app, { requireAuth, apiLimiter, requireBody, getEffectiveModelConfig, resolveRequestApiKeys });
 
 // External-trigger webhook (DML UPDATE.docx Phase 3). Authentication is a
 // shared-secret HMAC over `${timestamp}.${uid}.${goal}` rather than a bearer

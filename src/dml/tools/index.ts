@@ -1,6 +1,7 @@
 import { ToolRegistry } from '../registry';
 import { fileReadTool, fileWriteTool, fileEditTool, fileSearchTool, dirListTool } from './fileTools';
 import { moeGenerateTool, moePlanTool, telemetryReadTool } from './moeTools';
+import { echoMemoryTool } from './echoMemoryTool';
 import { reportStatusTool, requestHumanInputTool, sendPromptTool } from './commTools';
 import { poolStatusTool } from './poolTools';
 
@@ -14,6 +15,7 @@ export function createDefaultRegistry(): ToolRegistry {
     dirListTool,
     moeGenerateTool,
     moePlanTool,
+    echoMemoryTool,
     telemetryReadTool,
     reportStatusTool,
     requestHumanInputTool,

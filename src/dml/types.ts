@@ -21,6 +21,12 @@ export interface DmlGoal {
   readonly uid: string;
   readonly config: DmlConfig;
   readonly createdAt: number; // epoch ms
+  /**
+   * Stable Echo (memory agent) scope for this goal. Defaults to the session
+   * id; scheduled automations set this to `automation-<jobId>` so memory
+   * persists across runs of the same job.
+   */
+  readonly memoryScope?: string;
 }
 
 export interface DmlConfig {
@@ -184,11 +190,24 @@ export type ToolName =
   | 'test_run'
   | 'moe_generate'
   | 'moe_plan'
+  | 'echo_memory'
   | 'telemetry_read'
   | 'pool_status'
   | 'report_status'
   | 'request_human_input'
   | 'send_prompt';
+
+/**
+ * Memory access handed to DML tools by the engine — Echo (memory agent),
+ * scoped to a stable DML scope (goal-derived so scheduled automations share
+ * memory across runs).
+ */
+export interface DmlMemoryAccess {
+  /** Recall remembered context for this DML scope, formatted + clamped. */
+  recall(scope?: string): string;
+  /** Remember an exchange for this DML scope (fire-and-forget friendly). */
+  observe(input: { prompt: string; response: string; scope?: string }): Promise<void>;
+}
 
 export interface ToolContext {
   readonly session: DmlSession;
@@ -196,6 +215,8 @@ export interface ToolContext {
   readonly providerPool: ProviderPool;
   /** Effective MoE engine config for this session (user overrides + session BYOK keys) */
   readonly moeConfig: ModelProviderConfig;
+  /** Echo memory agent access, scoped to this DML session/automation. */
+  readonly memory?: DmlMemoryAccess;
   /** Report progress for the frontend to surface on next poll */
   readonly report: (message: string, type: 'info' | 'warn' | 'error' | 'success') => Promise<void>;
 }
