@@ -1,0 +1,119 @@
+@import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+/* ATLAS tonal surface system — hierarchy through luminance, not borders.
+   Surfaces are near-black; separation comes from barely-perceptible tonal
+   steps, spacing, and typography. Borders are a last resort. */
+:root {
+  --atlas-bg: #09090b;
+  --atlas-surface-1: #0c0c0f;
+  --atlas-surface-2: #101013;
+  --atlas-surface-3: #141417;
+
+  --atlas-text-primary: rgba(255, 255, 255, 0.94);
+  --atlas-text-secondary: rgba(255, 255, 255, 0.68);
+  --atlas-text-muted: rgba(255, 255, 255, 0.40);
+
+  --atlas-divider: rgba(255, 255, 255, 0.035);
+  --atlas-hover: rgba(255, 255, 255, 0.045);
+  --atlas-active: rgba(255, 255, 255, 0.065);
+
+  --radius-control: 7px;
+  --radius-surface: 10px;
+  --radius-composer: 12px;
+}
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--atlas-bg);
+    color: var(--atlas-text-primary);
+    letter-spacing: -0.01em;
+  }
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* AtlasStar — iridescent identity mark.
+   blink: non-repetitive luminance breathing while a query is processing.
+   hue: slow continuous drift so the color sequence never repeats.
+   pop: one-shot celebration when the response lands. */
+@keyframes atlas-star-blink {
+  0%    { opacity: 1;    filter: brightness(1); }
+  13%   { opacity: 0.55; filter: brightness(0.9); }
+  27%   { opacity: 0.9;  filter: brightness(1.2); }
+  41%   { opacity: 0.5;  filter: brightness(0.85); }
+  58%   { opacity: 1;    filter: brightness(1.45); }
+  73%   { opacity: 0.65; filter: brightness(1); }
+  86%   { opacity: 0.95; filter: brightness(1.25); }
+  100%  { opacity: 1;    filter: brightness(1); }
+}
+
+@keyframes atlas-star-hue {
+  from { filter: hue-rotate(0deg) saturate(1.15); }
+  to   { filter: hue-rotate(360deg) saturate(1.15); }
+}
+
+@keyframes atlas-star-pop {
+  0%   { transform: scale(0.5); opacity: 0; }
+  55%  { transform: scale(1.55); opacity: 1; }
+  75%  { transform: scale(0.88); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Custom scrollbar — tonal, near-invisible until hovered */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Markdown body — GFM elements (tables etc.) follow the tonal system:
+   borders are last resort, so rows separate by hairline dividers only. */
+.markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75em 0;
+  font-size: 0.92em;
+}
+.markdown-body th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--atlas-text-primary);
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  white-space: nowrap;
+}
+.markdown-body td {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--atlas-divider);
+  color: var(--atlas-text-secondary);
+  vertical-align: top;
+}
+.markdown-body tr:last-child td {
+  border-bottom: none;
+}
+.markdown-body th:last-child,
+.markdown-body td:last-child {
+  padding-right: 0;
+}
+.markdown-body table > thead > tr > th {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78em;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}

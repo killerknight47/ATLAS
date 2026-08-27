@@ -1,0 +1,6 @@
+{
+  "name": "ATLAS - Mixture of Experts (MoE) Core Intelligence Engine",
+  "description": "A decoupled Mixture of Experts (MoE) architecture featuring sparse top-k gating, dynamic Quanta DAG decomposition, multi-provider resilient failover, deterministic verification, and automated routing benchmarks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

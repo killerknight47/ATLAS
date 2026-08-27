@@ -1,0 +1,35 @@
+{
+  "entities": {
+    "users": {
+      "title": "Users",
+      "description": "User profile, account state, and metadata",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "lastSeenAt": { "type": "string" }
+      },
+      "required": ["uid"]
+    },
+    "userData": {
+      "title": "UserData",
+      "description": "User-scoped persistent records (chat history, preferences, byok keys, memories, tasks)",
+      "type": "object",
+      "properties": {
+        "value": { "type": "object" },
+        "updatedAt": { "type": "string" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "users",
+      "description": "Root user account record"
+    },
+    "/users/{userId}/data/{dataKey}": {
+      "schema": "userData",
+      "description": "Namespaced user-owned persistent application data"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Firebase client config (keep your real config private; use the .example template)
+firebase-applet-config.json
+!firebase-applet-config.example.json
