@@ -11,12 +11,13 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:security": "node --experimental-strip-types test/security.test.ts",
-    "test": "npm run test:security && npm run test:streaming && npm run test:failover && npm run test:dml && npm run test:jsonflatten && npm run test:planner",
+    "test": "npm run test:security && npm run test:streaming && npm run test:failover && npm run test:dml && npm run test:jsonflatten && npm run test:planner && npm run test:memory",
     "test:jsonflatten": "tsx --test test/jsonFlatten.test.ts",
     "test:planner": "tsx --test test/planner.test.ts",
     "test:streaming": "tsx --test test/streaming.test.ts",
     "test:dml": "tsx --test test/dml.test.ts",
-    "test:failover": "tsx --test test/failover.test.ts"
+    "test:failover": "tsx --test test/failover.test.ts",
+    "test:memory": "tsx --test test/echo.test.ts test/memoryAgents.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

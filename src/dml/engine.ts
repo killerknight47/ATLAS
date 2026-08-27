@@ -17,6 +17,8 @@ import { Planner } from './planner';
 import { buildReport } from './reporter';
 import { ProviderPool } from '../moe/providers/pool';
 import { ModelProviderConfig } from '../moe/types';
+import { EchoAgent, EchoStore } from '../agents';
+import { DmlMemoryAccess } from './types';
 
 const MAX_PROGRESS_EVENTS = 200;
 const GATE_EXPIRY_MS = 30 * 60 * 1000; // 30 minutes
@@ -40,16 +42,50 @@ export class Engine implements DmlEngine {
   private running = new Set<string>();
   private getMoeConfig: (uid: string, goal: DmlGoal) => ModelProviderConfig;
   private gateSweepTimer: NodeJS.Timeout | null = null;
+  private echoStore: EchoStore;
+  private echoAgent: EchoAgent;
 
   constructor(deps: {
     store: DmlSessionStore;
     registry: ToolRegistry;
     getMoeConfig: (uid: string, goal: DmlGoal) => ModelProviderConfig;
+    /** Optional shared Echo (memory agent) bank — defaults to a private one. */
+    echo?: { store: EchoStore; agent: EchoAgent };
   }) {
     this.sessions = deps.store;
     this.registry = deps.registry;
     this.getMoeConfig = deps.getMoeConfig;
     this.planner = new Planner(deps.registry, deps.getMoeConfig);
+    this.echoStore = deps.echo?.store ?? new EchoStore();
+    this.echoAgent = deps.echo?.agent ?? new EchoAgent(this.echoStore);
+  }
+
+  /** Stable Echo scope for a session (automations share via goal.memoryScope). */
+  private sessionMemoryScope(session: DmlSession): string {
+    return session.goal.memoryScope || session.id;
+  }
+
+  /** Echo memory access handed to tools, scoped to this DML session. */
+  private buildMemoryAccess(session: DmlSession): DmlMemoryAccess {
+    const scope = this.sessionMemoryScope(session);
+    const agent = this.echoAgent;
+    const uid = session.uid;
+    return {
+      recall: (explicitScope) => agent.recallFor(uid, explicitScope || scope),
+      observe: async ({ prompt, response, scope: explicitScope }) => {
+        if (!prompt && !response) return;
+        void agent
+          .observe({
+            uid,
+            scope: explicitScope || scope,
+            prompt,
+            response,
+            config: this.buildStepConfig(session),
+            importance: 1,
+          })
+          .catch((err) => console.error('[ECHO] DML observe failed:', err?.message || err));
+      },
+    };
   }
 
   /**
@@ -345,6 +381,7 @@ export class Engine implements DmlEngine {
       step,
       providerPool: ProviderPool.getInstance(),
       moeConfig: this.buildStepConfig(session),
+      memory: this.buildMemoryAccess(session),
       report: (message, type) => this.reportProgress(session.id, message, type),
     };
 

@@ -26,13 +26,30 @@ interface DmlScheduledJob {
   runs: DmlJobRun[];
 }
 
-const CRON_PRESETS: { label: string; value: string }[] = [
-  { label: 'Every hour', value: '0 * * * *' },
-  { label: 'Daily 09:00', value: '0 9 * * *' },
-  { label: 'Weekdays 09:00', value: '0 9 * * 1-5' },
-  { label: 'Weekly (Mon 09:00)', value: '0 9 * * 1' },
-  { label: 'Custom…', value: '' },
-];
+/** Default daily run time (24h, HH:MM) — the schedule is hardcoded to 09:00. */
+const DEFAULT_RUN_TIME = '09:00';
+
+/** Convert an HH:MM time-of-day into a daily cron expression (MM HH * * *). */
+function timeOfDayToCron(time: string, hours?: number, minutes?: number) {
+  const m = time ? time.match(/^(\d{1,2}):(\d{2})$/) : null;
+  if (m) return `${m[2]} ${m[1]} * * *`;
+  if (typeof hours === 'number' && typeof minutes === 'number') {
+    return `${String(minutes).padStart(2, '0')} ${String(hours).padStart(2, '0')} * * *`;
+  }
+  return '0 9 * * *';
+}
+
+/** Reformat a daily cron (MM HH * * *) back into a friendly "Daily HH:MM" label. */
+function cronToHuman(schedule: string): string {
+  const parts = schedule.trim().split(/\s+/);
+  if (parts.length !== 5) return schedule;
+  const minute = parts[0];
+  const hour = parts[1];
+  if (/^\d{1,2}$/.test(minute) && /^\d{1,2}$/.test(hour)) {
+    return `Daily ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  }
+  return schedule;
+}
 
 const OUTPUT_ICONS = { chat: MessageSquare, file: FileText, webhook: Webhook } as const;
 
@@ -55,8 +72,7 @@ export function AutomationsView() {
   const [submitting, setSubmitting] = useState(false);
 
   const [goal, setGoal] = useState('');
-  const [preset, setPreset] = useState(CRON_PRESETS[1].value);
-  const [customCron, setCustomCron] = useState('');
+  const [runTime, setRunTime] = useState(DEFAULT_RUN_TIME);
   const [outputType, setOutputType] = useState<'chat' | 'file' | 'webhook'>('chat');
   const [outputTarget, setOutputTarget] = useState('');
 
@@ -82,7 +98,7 @@ export function AutomationsView() {
   }, []);
 
   const handleCreate = async () => {
-    const schedule = preset === '' ? customCron.trim() : preset;
+    const schedule = timeOfDayToCron(runTime);
     if (!goal.trim()) return;
     setSubmitting(true);
     try {
@@ -91,7 +107,7 @@ export function AutomationsView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           goal: goal.trim(),
-          schedule: schedule || null,
+          schedule,
           output: {
             type: outputType,
             target: outputType === 'chat' ? undefined : outputTarget.trim() || undefined,
@@ -102,7 +118,7 @@ export function AutomationsView() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setGoal('');
-      setCustomCron('');
+      setRunTime(DEFAULT_RUN_TIME);
       setOutputTarget('');
       setShowForm(false);
       await loadJobs();
@@ -169,23 +185,16 @@ export function AutomationsView() {
             className="w-full px-2.5 py-2 rounded-[var(--radius-control)] bg-[var(--atlas-surface-2)] text-[var(--atlas-text-primary)] text-xs font-mono placeholder:text-[var(--atlas-text-muted)] outline-none resize-y"
           />
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={preset}
-              onChange={(e) => setPreset(e.target.value)}
-              className="px-2 py-1.5 rounded-[var(--radius-control)] bg-[var(--atlas-surface-2)] text-[var(--atlas-text-secondary)] text-[11px] font-mono outline-none cursor-pointer"
-            >
-              {CRON_PRESETS.map((p) => (
-                <option key={p.label} value={p.value}>{p.label}</option>
-              ))}
-            </select>
-            {preset === '' && (
-              <input
-                value={customCron}
-                onChange={(e) => setCustomCron(e.target.value)}
-                placeholder="cron: 0 9 * * 1-5"
-                className="flex-1 min-w-[140px] px-2 py-1.5 rounded-[var(--radius-control)] bg-[var(--atlas-surface-2)] text-[var(--atlas-text-primary)] text-[11px] font-mono placeholder:text-[var(--atlas-text-muted)] outline-none"
-              />
-            )}
+            <label className="flex items-center space-x-1.5 text-[10px] font-mono text-[var(--atlas-text-muted)]">
+              <Clock className="w-3 h-3" />
+              <span>Daily at</span>
+            </label>
+            <input
+              type="time"
+              value={runTime}
+              onChange={(e) => setRunTime(e.target.value || DEFAULT_RUN_TIME)}
+              className="px-2 py-1.5 rounded-[var(--radius-control)] bg-[var(--atlas-surface-2)] text-[var(--atlas-text-primary)] text-[11px] font-mono outline-none"
+            />
             <select
               value={outputType}
               onChange={(e) => setOutputType(e.target.value as any)}
@@ -251,7 +260,7 @@ export function AutomationsView() {
                   {job.schedule ? (
                     <span className="flex items-center space-x-1">
                       <Clock className="w-3 h-3" />
-                      <span>{job.schedule}</span>
+                      <span>{cronToHuman(job.schedule)}</span>
                     </span>
                   ) : (
                     <span className="flex items-center space-x-1">

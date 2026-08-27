@@ -614,6 +614,7 @@ export default function App() {
       attachments: currentAttachments,
       explicitSwarm,
       apiKeys: buildRequestApiKeys(),
+      sessionId: currentSession.id,
     };
 
     const requestStart = Date.now();
