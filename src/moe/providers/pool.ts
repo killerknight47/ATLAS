@@ -21,6 +21,13 @@ export class ProviderPool {
   private static instance: ProviderPool | null = null;
   private adapters: Map<string, ProviderAdapter> = new Map();
   private configs: Map<string, BYOKProviderConfig> = new Map();
+  /**
+   * Provider ids registered via registerOpenAICompatible (Settings/env).
+   * These resolve their credential from the CURRENT request's custom-provider
+   * array, never from durable adapter state. Built-in providers use their named
+   * BYOK key instead.
+   */
+  private customProviderIds: Set<string> = new Set();
 
   // Telemetry Aggregates
   private totalFailoverCount = 0;
@@ -281,6 +288,7 @@ export class ProviderPool {
       ...(config.allowedTiers ? { allowedTiers: config.allowedTiers } : {}),
     } as BYOKProviderConfig;
     this.registerProvider(full, new GenericOpenAIProviderAdapter(full));
+    this.customProviderIds.add(full.providerId);
   }
 
   /**
@@ -509,7 +517,11 @@ export class ProviderPool {
     const minScore = criteria.minimumCapabilityScore || 50;
     const allowed = criteria.allowedProviderIds ? new Set(criteria.allowedProviderIds) : null;
     const userTier = criteria.userTier || 'free';
-    const isCustom = (id: string) => this.configs.get(id)?.baseUrl !== undefined && !['gemini','groq','openrouter','openai','cloudflare'].includes(id);
+    // A provider is "custom" only when it was registered through the
+    // extendable mechanism (Settings/env); built-ins always use their named
+    // request BYOK key. The Set — not a baseUrl heuristic — is the discriminator
+    // so built-ins can never be misclassified as custom.
+    const isCustomProvider = (id: string) => this.customProviderIds.has(id);
 
     for (const [pId, adapter] of this.adapters.entries()) {
       if (allowed && !allowed.has(pId)) continue;
@@ -523,7 +535,7 @@ export class ProviderPool {
       // instead of the adapter's server-key state.
       // Custom providers resolve their credential from the current request's
       // array (never from stored adapter state). Built-ins use their named key.
-      const requestKey = isCustom(pId)
+      const requestKey = isCustomProvider(pId)
         ? this.resolveCustomProviderKey(pId, requestApiKeys)
         : this.resolveRequestKey(pId, requestApiKeys);
       const hasCredential = adapter.hasApiKey() || !!requestKey;

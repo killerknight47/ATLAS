@@ -11,8 +11,35 @@ const API_KEY_FIELDS = [
   'openAIKey',
   'cloudflareKey',
   'cloudflareAccountId',
-  'customOpenAIProviders',
 ];
+
+export const MAX_CUSTOM_PROVIDERS = 20;
+
+/** Validate one extendable OpenAI-compatible provider entry. */
+function isCustomOpenAIProvider(value: any): boolean {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.name !== 'string' || !value.name.trim()) return false;
+  if (typeof value.baseUrl !== 'string' || value.baseUrl.trim().length < 8) return false;
+  if (typeof value.defaultModel !== 'string' || !value.defaultModel.trim()) return false;
+  if (value.apiKey !== undefined && (typeof value.apiKey !== 'string' || value.apiKey.length > 512)) return false;
+  return true;
+}
+
+/** Validate the extendable-providers array, or throw a descriptive error. */
+function validateCustomProviders(apiKeys: any): string | null {
+  const custom = apiKeys?.customOpenAIProviders;
+  if (custom === undefined) return null;
+  if (!Array.isArray(custom)) return 'apiKeys.customOpenAIProviders must be an array.';
+  if (custom.length > MAX_CUSTOM_PROVIDERS) {
+    return `apiKeys.customOpenAIProviders exceeds the ${MAX_CUSTOM_PROVIDERS} provider limit.`;
+  }
+  for (const entry of custom) {
+    if (!isCustomOpenAIProvider(entry)) {
+      return 'apiKeys.customOpenAIProviders entries must be objects with name, baseUrl, defaultModel (and optional apiKey < 512 chars).';
+    }
+  }
+  return null;
+}
 
 function isPlainObject(value: any): boolean {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -56,6 +83,11 @@ export function validateExecutionPayload(req: Request, res: Response, next: Next
         res.status(400).json({ error: `apiKeys.${field} must be a string under 512 characters.` });
         return;
       }
+    }
+    const customErr = validateCustomProviders(apiKeys);
+    if (customErr) {
+      res.status(400).json({ error: customErr });
+      return;
     }
   }
   next();
